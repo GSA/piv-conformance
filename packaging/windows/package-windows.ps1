@@ -54,15 +54,25 @@ try {
     $env:JAVA_HOME = $Jdk
     if (-not $SkipBuild) { & "$PSScriptRoot\build-application.ps1" }
 
-    # Keep every module, including dynamic crypto and PC/SC providers. Omit development archives.
+    # Application modules plus dynamically loaded crypto, PC/SC, charset, locale and accessibility providers.
+    # Development, debugging and Kerberos tools are omitted so endpoint reviews see only the runtime CCT uses.
+    $RuntimeModules = @("java.base", "java.desktop", "java.logging", "java.management", "java.naming",
+        "java.security.sasl", "java.smartcardio", "java.sql", "java.xml", "java.xml.crypto", "jdk.accessibility",
+        "jdk.charsets", "jdk.crypto.cryptoki", "jdk.crypto.ec", "jdk.crypto.mscapi", "jdk.localedata",
+        "jdk.naming.dns", "jdk.unsupported", "jdk.zipfs")
     $Runtime = "$Work\runtime"
-    & "$Jdk\bin\jlink.exe" --module-path "$Jdk\jmods" --add-modules ALL-MODULE-PATH `
+    & "$Jdk\bin\jlink.exe" --module-path "$Jdk\jmods" --add-modules ($RuntimeModules -join ",") `
         --output $Runtime --strip-debug --no-header-files --no-man-pages --compress=2
     if ($LASTEXITCODE -ne 0) { throw "Runtime image creation failed." }
-    $ExpectedModules = @(Get-ChildItem "$Jdk\jmods\*.jmod" | ForEach-Object { $_.BaseName } | Sort-Object)
+    $ExpectedModules = @($RuntimeModules + @("java.datatransfer", "java.prefs", "java.transaction.xa") | Sort-Object)
     $ActualModules = @(& "$Runtime\bin\java.exe" --list-modules | ForEach-Object { ($_ -split '@')[0] } | Sort-Object)
     if ($LASTEXITCODE -ne 0 -or @(Compare-Object $ExpectedModules $ActualModules).Count -ne 0) {
-        throw "The runtime must retain every module from the pinned JDK."
+        throw "Unexpected runtime modules: $($ActualModules -join ', ')"
+    }
+    $ExpectedTools = @("jabswitch.exe", "jaccessinspector.exe", "jaccesswalker.exe", "java.exe", "javaw.exe", "keytool.exe")
+    $ActualTools = @(Get-ChildItem "$Runtime\bin\*.exe" | ForEach-Object { $_.Name } | Sort-Object)
+    if (@(Compare-Object $ExpectedTools $ActualTools).Count -ne 0) {
+        throw "Unexpected runtime executables: $($ActualTools -join ', ')"
     }
     foreach ($Notice in @("LICENSE", "ADDITIONAL_LICENSE_INFO", "ASSEMBLY_EXCEPTION", "README.md")) {
         Copy-Item "$Jdk\$Notice" $Runtime
@@ -114,7 +124,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Set CCT_GIT_COMMIT when building a source archive." }
     }
     @("CCT $Version", "Platform: Windows x64", "Source commit: $Commit",
-      "Bundled runtime: Amazon Corretto $RuntimeVersion", "Runtime modules: $($ActualModules.Count) (all vendor modules)",
+      "Bundled runtime: Amazon Corretto $RuntimeVersion", "Runtime modules: $($ActualModules -join ', ')",
       "Runtime archive: $RuntimeUrl",
       "Runtime archive SHA-256: $RuntimeHash") | Set-Content "$Image\BUILD-INFO.txt" -Encoding UTF8
     $Zip = Join-Path $OutputDirectory "piv-conformance-v$Version-windows-x64.zip"
