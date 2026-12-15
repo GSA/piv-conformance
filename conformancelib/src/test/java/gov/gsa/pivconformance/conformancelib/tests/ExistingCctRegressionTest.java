@@ -1145,6 +1145,14 @@ public class ExistingCctRegressionTest {
         run(database, 468, "sp800_78_Test_3_current", currentChuidObjects.get("plain"), true, "");
         run(database, 468, "sp800_78_Test_3_current", currentChuidObjects.get("cms-rsa-absent-parameters"), false,
                 "SP800-78.3 current: RSA CMS signature parameters must be NULL");
+
+        byte[] sha384 = currentChuidObjects.get("cms-sha384");
+        byte[] sha384WithoutParameters = chuidWithRsaCmsParameters(sha384, null);
+        assertFixtureCmsValid(fixtureChuidCms(sha384));
+        assertFixtureCmsValid(fixtureChuidCms(sha384WithoutParameters));
+        run(database, 468, "sp800_78_Test_3_current", sha384, true, "");
+        run(database, 468, "sp800_78_Test_3_current", sha384WithoutParameters, false,
+                "SP800-78.3 current: RSA CMS signature parameters must be NULL");
     }
 
     @Test
