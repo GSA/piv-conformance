@@ -18,9 +18,9 @@ foreach ($Module in @("cardlib", "conformancelib")) {
 }
 
 # Use the same checksum-pinned, patched Java 17 build for compilation and the runtime.
-$RuntimeVersion = "17.0.21.0.11"
-$RuntimeUrl = "https://corretto.aws/downloads/resources/17.0.21.0.11/amazon-corretto-17.0.21.0.11-windows-x64-jdk.zip"
-$RuntimeHash = "59d6514305f6fab3b18955fb17185562f0a0bbf20e1466eda33a5429f3b31618"
+$RuntimeVersion = "17.0.21.1.2"
+$RuntimeUrl = "https://corretto.aws/downloads/resources/$RuntimeVersion/amazon-corretto-$RuntimeVersion-windows-x64-jdk.zip"
+$RuntimeHash = "2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2"
 $Cache = Join-Path $RepositoryRoot "build\toolchains"
 New-Item -ItemType Directory -Path $Cache -Force | Out-Null
 $RuntimeArchive = Join-Path $Cache "corretto-$RuntimeVersion-windows-x64-jdk.zip"
@@ -45,8 +45,8 @@ try {
     if ($Jdk.Count -ne 1) { throw "Unexpected JDK archive layout." }
     $Jdk = $Jdk[0].FullName
     $Release = Get-Content "$Jdk\release" -Raw
-    if ($Release -notmatch '(?m)^JAVA_VERSION="17\.0\.21"\r?$' -or
-        $Release -notmatch '(?m)^IMPLEMENTOR_VERSION="Corretto-17\.0\.21\.0\.11"\r?$' -or
+    if ($Release -notmatch '(?m)^JAVA_VERSION="17\.0\.21\.1"\r?$' -or
+        $Release -notmatch '(?m)^IMPLEMENTOR_VERSION="Corretto-17\.0\.21\.1\.2"\r?$' -or
         $Release -notmatch '(?m)^OS_NAME="Windows"\r?$' -or
         $Release -notmatch '(?m)^OS_ARCH="(x86_64|amd64)"\r?$') {
         throw "Expected Corretto $RuntimeVersion for Windows x64."
@@ -54,15 +54,25 @@ try {
     $env:JAVA_HOME = $Jdk
     if (-not $SkipBuild) { & "$PSScriptRoot\build-application.ps1" }
 
-    # Keep every module, including dynamic crypto and PC/SC providers. Omit development archives.
+    # Application modules plus dynamically loaded crypto, PC/SC, charset, locale and accessibility providers.
+    # Development, debugging and Kerberos tools are omitted so endpoint reviews see only the runtime CCT uses.
+    $RuntimeModules = @("java.base", "java.desktop", "java.logging", "java.management", "java.naming",
+        "java.security.sasl", "java.smartcardio", "java.sql", "java.xml", "java.xml.crypto", "jdk.accessibility",
+        "jdk.charsets", "jdk.crypto.cryptoki", "jdk.crypto.ec", "jdk.crypto.mscapi", "jdk.localedata",
+        "jdk.naming.dns", "jdk.unsupported", "jdk.zipfs")
     $Runtime = "$Work\runtime"
-    & "$Jdk\bin\jlink.exe" --module-path "$Jdk\jmods" --add-modules ALL-MODULE-PATH `
+    & "$Jdk\bin\jlink.exe" --module-path "$Jdk\jmods" --add-modules ($RuntimeModules -join ",") `
         --output $Runtime --strip-debug --no-header-files --no-man-pages --compress=2
     if ($LASTEXITCODE -ne 0) { throw "Runtime image creation failed." }
-    $ExpectedModules = @(Get-ChildItem "$Jdk\jmods\*.jmod" | ForEach-Object { $_.BaseName } | Sort-Object)
+    $ExpectedModules = @($RuntimeModules + @("java.datatransfer", "java.prefs", "java.transaction.xa") | Sort-Object)
     $ActualModules = @(& "$Runtime\bin\java.exe" --list-modules | ForEach-Object { ($_ -split '@')[0] } | Sort-Object)
     if ($LASTEXITCODE -ne 0 -or @(Compare-Object $ExpectedModules $ActualModules).Count -ne 0) {
-        throw "The runtime must retain every module from the pinned JDK."
+        throw "Unexpected runtime modules: $($ActualModules -join ', ')"
+    }
+    $ExpectedTools = @("jabswitch.exe", "jaccessinspector.exe", "jaccesswalker.exe", "java.exe", "javaw.exe", "keytool.exe")
+    $ActualTools = @(Get-ChildItem "$Runtime\bin\*.exe" | ForEach-Object { $_.Name } | Sort-Object)
+    if (@(Compare-Object $ExpectedTools $ActualTools).Count -ne 0) {
+        throw "Unexpected runtime executables: $($ActualTools -join ', ')"
     }
     foreach ($Notice in @("LICENSE", "ADDITIONAL_LICENSE_INFO", "ASSEMBLY_EXCEPTION", "README.md")) {
         Copy-Item "$Jdk\$Notice" $Runtime
@@ -114,7 +124,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Set CCT_GIT_COMMIT when building a source archive." }
     }
     @("CCT $Version", "Platform: Windows x64", "Source commit: $Commit",
-      "Bundled runtime: Amazon Corretto $RuntimeVersion", "Runtime modules: $($ActualModules.Count) (all vendor modules)",
+      "Bundled runtime: Amazon Corretto $RuntimeVersion", "Runtime modules: $($ActualModules -join ', ')",
       "Runtime archive: $RuntimeUrl",
       "Runtime archive SHA-256: $RuntimeHash") | Set-Content "$Image\BUILD-INFO.txt" -Encoding UTF8
     $Zip = Join-Path $OutputDirectory "piv-conformance-v$Version-windows-x64.zip"

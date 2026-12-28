@@ -340,6 +340,9 @@ public class TestRunLogController {
 	 */
 	public void captureIdentifiers() {
 		PIVDataObject o = AtomHelper.getDataObject(APDUConstants.CARD_HOLDER_UNIQUE_IDENTIFIER_OID);
+		if (o == null) {
+			throw new IllegalStateException("Initial CHUID read failed: the CHUID was not found");
+		}
 		if (o.decode()) {
 			byte[] fascn = ((CardHolderUniqueIdentifier)o).getfASCN();
 			if (fascn != null) {
@@ -352,7 +355,7 @@ public class TestRunLogController {
 				setGuid(cookedGuid);
 			}
 		} else {
-			s_logger.error("Couldn't decode CHUID");
+			throw new IllegalStateException("Initial CHUID read failed: the CHUID could not be decoded");
 		}
 	}
 
@@ -367,6 +370,8 @@ public class TestRunLogController {
 	
 	@SuppressWarnings("unchecked")
 	public void setStartTimes() {
+		m_fascn = null;
+		m_guid = null;
 		if (!m_initialized) {
 			s_logger.error("*** setTimeStamp(): Not initialized ***");
 		}

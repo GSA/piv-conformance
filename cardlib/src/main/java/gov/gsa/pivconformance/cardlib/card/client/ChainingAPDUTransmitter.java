@@ -39,16 +39,11 @@ public class ChainingAPDUTransmitter {
 	 * @return the buffer returned from the smart card application
 	 */
 	protected RequestAPDUWrapper fixLengthExpected(RequestAPDUWrapper request, int correctLE) {
-		int cla = request.getCla();
-		int ins = request.getIns();
-		int p1 = request.getP1();
-		int p2 = request.getP2();
-		byte[] data = request.getData();
-		if (data == null) {
-			return new RequestAPDUWrapper(cla, ins, p1, p2, correctLE);
-		} else {
-			return new RequestAPDUWrapper(cla, ins, p1, p2, data, correctLE);
-		}
+		CommandAPDU original = new CommandAPDU(request.getBytes());
+		if (original.getNe() == 0 || original.getINS() == APDUConstants.VERIFY) return null;
+		CommandAPDU corrected = new CommandAPDU(original.getCLA(), original.getINS(),
+				original.getP1(), original.getP2(), original.getData(), correctLE == 0 ? 256 : correctLE);
+		return new RequestAPDUWrapper(corrected.getBytes());
 	}
 
 	/**
@@ -104,15 +99,15 @@ public class ChainingAPDUTransmitter {
 		return request;
 	}
 
+	private ResponseAPDUWrapper transmitWithLengthRetry(RequestAPDUWrapper request) throws CardClientException, CardException {
+		ResponseAPDUWrapper response = basicTransmit(request);
+		if (response.getSw1() != 0x6C) return response;
+		RequestAPDUWrapper corrected = fixLengthExpected(request, response.getSw2());
+		return corrected == null ? response : basicTransmit(corrected);
+	}
+
 	public ResponseAPDUWrapper transmit(RequestAPDUWrapper request) throws CardClientException, CardException {
-		ResponseAPDUWrapper response = this.basicTransmit(request);
-		if (response.getSw1() == 0x6C) {
-			// wrong LengthExpected field: happens e.g. on ReinerSCT e-com in
-			// combination with Starcos3.0 cards
-			int le = response.getSw2();
-			RequestAPDUWrapper fixedRequest = fixLengthExpected(request, le);
-			response = this.basicTransmit(fixedRequest);
-		}
+		ResponseAPDUWrapper response = transmitWithLengthRetry(request);
 		if (response.getSw1() == 0x61) {
 			s_logger.debug("Using GET RESPONSE to retrieve large object");
 			ByteArrayOutputStream dataBaos = new ByteArrayOutputStream();
@@ -126,7 +121,7 @@ public class ChainingAPDUTransmitter {
 				// "GET RESPONSE" command
 				RequestAPDUWrapper fixedRequest = new RequestAPDUWrapper(0, 0xC0, 0, 0,
 						response.getSw2());
-				response = this.basicTransmit(fixedRequest);
+				response = transmitWithLengthRetry(fixedRequest);
 				try {
 					dataBaos.write(response.getData());
 				} catch (IOException e) {

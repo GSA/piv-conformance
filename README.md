@@ -1,6 +1,8 @@
 # piv-conformance
 Tool for testing the PIV card data model. Its case catalog derives from SP 800-85B guidance. Version `2.0.0` updates selected checks for FIPS 201-3, SP 800-73-5 Part 1, and SP 800-78-5, and corrects selected checks under SP 800-76-2. A passing run does not establish complete coverage of those publications or certify a card. [Issue #332](https://github.com/GSA/piv-conformance/issues/332) records the delivered updates and remaining work.
 
+Version `2.0.1` preserves the requested card object when retrying a read with a corrected response length. It adds a raw CHUID view, signature details for PIV case 11.7.1.1, recovery after a failed initial CHUID read and a smaller Windows runtime. The PIV-I profiles now accept RSA certificate signatures that use SHA-384, as the PIV profiles have since 2.0.0.
+
 ## How the checks are organized
 
 The four profile databases describe cases and select which Java JUnit test method (an *atom*) runs, with the card object and any parameters it needs. The assertion itself is Java code in `conformancelib`; `cardlib` decodes card data, and the GUI runs the selected cases and reports their results. The catalog sources include profile workbooks, SQL dumps, and SQLite databases. For example, PIV case 8.1.8 now routes to an atom that rejects CCC tags E3 and B4. This release covers selected SP 800-73-5 Part 1 changes to CCC, CHUID, and active certificate containers; it has not completed an exhaustive Part 1 requirements audit. PIV-I retains historical routes where applicability has not been established.
@@ -9,9 +11,14 @@ The four profile databases describe cases and select which Java JUnit test metho
 
 The [user guide](docs/USER_GUIDE.md) covers running CCT, viewing results, preparing a lab submission and diagnostics.
 
-For Windows clients, choose the **Windows x64 ZIP** on the [releases page](https://github.com/GSA/piv-conformance/releases). Use **Extract All**, then open **`CCT.exe`**. Java is included. Keep the extracted `app` and `runtime` directories beside the launcher.
+Choose a runnable ZIP from [Releases](https://github.com/GSA/piv-conformance/releases). Extract the entire ZIP into a new folder.
 
-The **portable ZIP (Java 17 required)** retains `run.bat` for Windows and `run.sh` for macOS/Linux. Its launchers use Java 17 on `PATH`. **Source code (zip / tar.gz)** are equivalent source snapshots for developers and require a build. See [build instructions](docs/README.md). Public downloads do not require a GitHub account.
+| Download | Best for | Start CCT |
+|---|---|---|
+| **Portable Java 17 ZIP** (`*-java17.zip`) | Windows, macOS or Linux with a locally managed Java 17 runtime | Check `java -version` on `PATH`, then run `run.bat` on Windows or `./run.sh` on macOS/Linux. Keep the JAR, databases, settings and trust files together. |
+| **Windows x64 ZIP** (`*-windows-x64.zip`) | Windows x64 without a separate Java installation | Open `CCT.exe`. Keep its `app` and `runtime` folders beside it. |
+
+The source ZIP and tar.gz are for developers. See [build instructions](docs/README.md), including [how to generate CCT.exe](docs/README.md#windows-package-with-java-included).
 
 Optional [download verification](docs/USER_GUIDE.md#verify-the-download-optional) compares the ZIP's SHA-256 with the published value.
 
@@ -39,9 +46,9 @@ The GUI JAR is written to `tools/85b-swing-gui/build/libs/`. See the [build note
 
 ## Portable ZIP build
 
-With a Java 17 JDK in `JAVA_HOME`, use a Bash environment with `zip` and `shasum` and run `./doit.sh` from the repository root. It builds and tests Cardlib, Conformancelib and the GUI, then writes a flat ZIP and its SHA-256 under `build/releases/`. Extract the complete ZIP; use `run.bat` on Windows or `run.sh` on macOS/Linux with Java 17 on `PATH`. The included `README.txt` and `USER_GUIDE.md` give the run and results instructions. Both packages remain candidates until their extracted native/card workflows are validated.
+With a Java 17 JDK in `JAVA_HOME`, use a Bash environment with `zip`, `unzip` and `shasum` and run `packaging/portable/package-portable.sh` from a clean checkout. It builds and tests Cardlib, Conformancelib and the GUI, then writes `piv-conformance-v<version>-java17.zip` and its SHA-256 under `build/releases/portable-<timestamp>/`. The ZIP contains no executable launcher or Java runtime. `BUILD-INFO.txt` in the ZIP records the source commit and build JDK. The script then extracts the ZIP and runs the original-row regressions under both providers. It refuses uncommitted changes unless `--allow-uncommitted` is given, which labels the build as a test build. Extract the complete ZIP; use `run.bat` on Windows or `run.sh` on macOS/Linux with Java 17 on `PATH`. The included `README.txt` and `USER_GUIDE.md` give the run and results instructions. Both packages remain candidates until their extracted native/card workflows are validated.
 
-The packaged `x509-certs/cacerts.jks` is the exact 174-entry external trust store from the published [v1.0.9 release](https://github.com/GSA/piv-conformance/releases/tag/v1.0.9), whose ZIP SHA-256 is `2f5b82458b6c058c94eabb060ba1a9ad5e2610f777a1be3cdf87731496a656cb`. The JKS SHA-256 is `41496e64cb241c8f98bebee33ff2f1f98530d4febc2ab0b9d369910578628a10`; `doit.sh` checks it before packaging.
+The packaged `x509-certs/cacerts.jks` is the exact 174-entry external trust store from the published [v1.0.9 release](https://github.com/GSA/piv-conformance/releases/tag/v1.0.9), whose ZIP SHA-256 is `2f5b82458b6c058c94eabb060ba1a9ad5e2610f777a1be3cdf87731496a656cb`. The JKS SHA-256 is `41496e64cb241c8f98bebee33ff2f1f98530d4febc2ab0b9d369910578628a10`; `package-portable.sh` checks it before packaging.
 
 ## References ##
 

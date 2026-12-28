@@ -1,6 +1,6 @@
 # CCT user guide
 
-These instructions describe **CCT v2.0.0**, including its Testing and Results tabs. Use the instructions supplied with your downloaded version. The release's wiki pages retain guidance for older releases.
+These instructions describe **CCT v2.0.1**, including its Testing and Results tabs. Use the instructions supplied with your downloaded version. The release's wiki pages retain guidance for older releases.
 
 - [Running the Card Conformance Tool](#running-the-card-conformance-tool)
 - [Viewing Test Results](#viewing-test-results)
@@ -18,13 +18,12 @@ You need a compatible card reader, any required drivers or middleware, and the c
 
 Continue with [Select the profile](#select-the-profile). [Download verification](#verify-the-download-optional) is available separately if needed. Check the release notes for tested Windows versions and hardware.
 
-<details>
-<summary>Other downloads: portable application and source code</summary>
+### Portable Java 17 download
 
 | Download | Use |
 |---|---|
 | **Windows x64 ZIP** | Recommended for Windows clients. Includes Java and the `CCT.exe` launcher. |
-| **Portable ZIP (Java 17 required)** | Existing Windows, macOS and Linux launch scripts for systems with Java 17. |
+| **Portable Java 17 ZIP** (`*-java17.zip`) | Windows, macOS and Linux with a separately installed Java 17 runtime. Includes the application JAR, launch scripts, databases, configuration and trust files. |
 | **Source code (zip / tar.gz)** | Equivalent source snapshots for developers. Both require a build with a Java 17 JDK. |
 
 For the portable ZIP, extract all files together. Check Java in PowerShell or a terminal:
@@ -47,9 +46,7 @@ If another Java version is the default, select Java 17 for this launch, using yo
 PATH="/path/to/jdk-17/bin:$PATH" ./run.sh
 ```
 
-The Windows x64 ZIP requires a compatible x64 Windows environment; use the appropriate package for another operating system or architecture.
-
-</details>
+Keep all extracted files together. If your organization manages Java centrally, use its approved runtime. If local policy blocks a ZIP or launcher, ask IT to review the package before running it.
 
 ### Select the profile
 
@@ -100,7 +97,7 @@ shasum -a 256 "<zip-file>"
 sha256sum "<zip-file>"
 ```
 
-Compare the resulting hash with **SHA256** on the release page. The accompanying `.sha256` file contains the same value and can be opened as text. The values should match; if they differ, download the ZIP again before running it.
+Compare the resulting hash with the line for that exact filename in `SHA256SUMS.txt` on the release page. If the hashes differ, download the ZIP again before running it.
 
 </details>
 
@@ -136,9 +133,17 @@ The initial **Needs attention** view includes failed or unsupported cases and re
 
 The current tests have no separate Warning or Caution verdict. A profile can specify an expected **Fail** for a negative case; its actual result remains **Fail**, with that expectation shown separately.
 
+### Inspect the raw CHUID
+
+Choose **View raw CHUID** in Results to inspect the saved response in hexadecimal. Each line starts with the byte offset. CCT saves the reassembled CHUID data before decoding, without the response status words. A run that stops during decoding may still have this view. The button is disabled if no matching artifact is available. The view displays up to 64 KiB and does not read the card again.
+
+These bytes can identify a cardholder. Keep them within your approved lab environment. The binary file stays in `piv-artifacts` and is included with matching artifacts when results are packaged. The hex display is omitted from the summary.
+
 ### Read a finding
 
 Select a case to see its description, object and expected/actual outcome. Detailed findings include the recorded reason and expected/observed values where supplied by the test.
+
+For PIV case **11.7.1.1**, **Test details** shows the content-signing certificate’s signature algorithm, the CHUID CMS signature algorithm and digest, and the expected and observed CMS signature parameters. Use **All cases** to inspect these details for a passing result. The test details are also included in the packaged summary.
 
 Reviewed source cards distinguish **Official wording (excerpt)** from **What CCT checks**. They identify the publication, edition and section/table, with a link to the cited PDF page or document section where available. The explanation describes the check's scope; a short quotation does not establish coverage of every requirement in the publication. Some legacy or custom steps still have no reviewed source binding and are identified explicitly.
 

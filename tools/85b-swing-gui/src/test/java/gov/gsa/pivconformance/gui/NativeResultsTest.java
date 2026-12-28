@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.engine.reporting.ReportEntry;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.junit.platform.launcher.TestIdentifier;
@@ -148,7 +149,7 @@ class NativeResultsTest {
     /** Exercises source capture from real profile rows; the synthetic outcome does not validate a standard. */
     @ParameterizedTest @CsvSource({
             "PIV_Production_Cards.db,350,3", "PIV_ICAM_Test_Cards.db,350,3",
-            "PIV_Production_Cards.db,468,1", "PIV_ICAM_Test_Cards.db,468,1",
+            "PIV_Production_Cards.db,468,2", "PIV_ICAM_Test_Cards.db,468,2",
             "PIV-I_Production_Cards.db,350,0", "PIV-I_ICAM_Test_Cards.db,350,0"})
     void referencesFollowTheExecutedProfileAndContainer(String profile, int id, int expectedSources) throws Exception {
         Path database = Path.of(System.getProperty("cct.repository"), "conformancelib/testdata", profile);
@@ -174,9 +175,42 @@ class NativeResultsTest {
                 assertEquals("SP 800-78-5", sources.get(0).publication());
                 assertTrue(sources.get(0).link().endsWith("#page=16"));
             }
-            if (id == 468) assertTrue(sources.stream().noneMatch(r -> r.publication().startsWith("RFC")),
-                    "Certificate-specific RFC sources must not be attributed to the CHUID CMS route");
+            if (id == 468) assertEquals(List.of("RFC 3370"), sources.stream().map(RunResults.Reference::publication)
+                    .filter(name -> name.startsWith("RFC")).toList());
             assertThrows(UnsupportedOperationException.class, () -> sources.clear(), "Run sources are immutable");
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void reportedDetailsAppearInResultsAndTheExport(boolean pass) throws Exception {
+        Path database = Path.of(System.getProperty("cct.repository"), "conformancelib/testdata/PIV_Production_Cards.db");
+        String observed = "Observed CMS signature parameters: " + (pass ? "DER NULL (05 00)" : "Absent");
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:file:" + database + "?mode=ro")) {
+            var row = new TestCaseModel(new ConformanceTestDatabase(connection));
+            row.retrieveForId(468);
+            var descriptor = new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(
+                    org.junit.platform.engine.UniqueId.forEngine("details").append("test", "CHUID"), "CHUID") {
+                @Override public Type getType() { return Type.TEST; }
+            };
+            var listener = new GuiTestListener(false);
+            listener.configureCase(row, true);
+            listener.testPlanExecutionStarted(null);
+            TestIdentifier test = TestIdentifier.from(descriptor);
+            listener.reportingEntryPublished(test, ReportEntry.from("Observed CMS signature parameters",
+                    pass ? "DER NULL (05 00)" : "Absent"));
+            listener.executionFinished(test, pass ? TestExecutionResult.successful()
+                    : TestExecutionResult.failed(new AssertionError("RSA CMS signature parameters must be NULL")));
+            listener.testPlanExecutionFinished(null);
+            var snapshot = new RunResults("test", database, Instant.EPOCH, Instant.EPOCH.plusSeconds(2),
+                    true, listener.completedCases());
+            assertEquals(pass ? 1 : 0, snapshot.passed());
+            assertTrue(Files.readString(snapshot.writeSummary(temporary, "synthetic-chuid")).contains(observed));
+            SwingUtilities.invokeAndWait(() -> {
+                var panel = new ResultsPanel(new PackageResultsAction("Package Results", null, ""), () -> {});
+                panel.setCompletedRun(new CompletedTestRun(temporary, database, "synthetic-chuid", snapshot));
+                if (pass) button(panel, "Cases processed: 1").doClick();
+                assertTrue(componentText(panel).contains(observed));
+            });
         }
     }
 
@@ -264,6 +298,30 @@ class NativeResultsTest {
         assertEquals("Fail", result.statusText());
         assertFalse(result.executionError());
         assertTrue(result.reason().contains("CHUID date must be YYYYMMDD"));
+    }
+
+    @Test void rawChuidIsBoundToOneRunEvenWhenDecodingFailed() throws Exception {
+        Path directory = Files.createDirectory(temporary.resolve("piv-artifacts"));
+        Path artifact = directory.resolve("first-CardHolderUniqueIdentifier.dat");
+        Files.write(artifact, new byte[]{0x53, 0x02, (byte) 0xff, 0});
+        RunResults snapshot = new RunResults("test", temporary.resolve("profile.db"), Instant.EPOCH,
+                Instant.EPOCH, false, List.of(), "Initial CHUID read failed");
+        var first = new CompletedTestRun(temporary, snapshot.database(), "first", snapshot);
+        assertEquals(artifact, first.rawChuidPath());
+        assertEquals("00000000  53 02 FF 00\n", ResultsPanel.rawChuidHex(Files.readAllBytes(first.rawChuidPath())));
+        assertTrue(ResultsPanel.rawChuidHex(new byte[17]).endsWith("00000010  00\n"));
+        SwingUtilities.invokeAndWait(() -> {
+            ResultsPanel panel = new ResultsPanel(new AbstractAction("Package Results") {
+                public void actionPerformed(java.awt.event.ActionEvent event) { fail(); }
+            }, () -> {});
+            panel.setCompletedRun(first);
+            JButton raw = button(panel, "View raw CHUID");
+            assertTrue(raw.isEnabled());
+            panel.setCompletedRun(new CompletedTestRun(temporary, snapshot.database(), "second", snapshot));
+            assertFalse(raw.isEnabled());
+            panel.setCompletedRun(null);
+            assertFalse(raw.isEnabled());
+        });
     }
 
     @Test void nativeFiltersAndRunReplacementUseTheRecordedSnapshot() throws Exception {

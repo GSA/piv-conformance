@@ -1,5 +1,7 @@
 package gov.gsa.pivconformance.gui;
 
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Objects;
 
@@ -30,5 +32,12 @@ final class CompletedTestRun {
 	RunResults getResults() { return m_results; }
 	Path csvPath() {
 		return m_resultsDirectory.resolve("logs/conformancelog").resolve(m_timeStampPrefix + "-conformance_results.csv");
+	}
+
+	Path rawChuidPath() {
+		Path directory = m_resultsDirectory.resolve("piv-artifacts");
+		Path file = directory.resolve(m_timeStampPrefix + "-CardHolderUniqueIdentifier.dat");
+		return directory.equals(file.getParent()) && Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
+				&& Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) ? file : null;
 	}
 }

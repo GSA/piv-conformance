@@ -119,7 +119,7 @@ public class ExistingCctRegressionTest {
         currentChuidObjects.put(weakCms, cmsConsumerObjects.get("269:" + weakCms + ":null"));
         for (String kind : List.of("plain", "EE", "32", "33", "unknown", "guid-first",
                 "holder-absent", "holder-v1", "holder-v5", "holder-variant", "holder-short", "holder-before-date",
-                "cms-sha384", "cms-rsa3072-sha256", "cms-rsa4096-sha384", "cms-rsa4096-sha256", "cms-p256-sha256", "cms-p256-sha384",
+                "cms-sha384", "cms-sha384-certificate", "cms-rsa3072-sha256", "cms-rsa4096-sha384", "cms-rsa4096-sha256", "cms-p256-sha256", "cms-p256-sha384",
                 "cms-p384-sha384", "cms-p384-sha256", "cms-p521-sha384", "cms-brainpool256-sha256", "cms-sha1", "date-month-13", "date-nonleap",
                 "date-short", "date-leap", "date-nondigit", "date-nonascii", "guid-delayed",
                 "cms-combined-rsa-oid", "cms-corrupt-signature",
@@ -149,6 +149,8 @@ public class ExistingCctRegressionTest {
         keyProfileCertificates.put("p384", currentCertificate(ec("secp384r1")));
         keyProfileCertificates.put("p521", currentCertificate(ec("secp521r1")));
         keyProfileCertificates.put("rsaSha384Signature", currentCertificate(rsa(2048, RSAKeyGenParameterSpec.F4), "SHA384withRSA"));
+        keyProfileCertificates.put("rsaSha512Signature", currentCertificate(rsa(2048, RSAKeyGenParameterSpec.F4), "SHA512withRSA"));
+        keyProfileCertificates.put("rsaPssSha512Signature", currentCertificate(rsa(2048, RSAKeyGenParameterSpec.F4), "SHA512withRSAandMGF1"));
         keyProfileCertificates.put("rsaSha1Signature", currentCertificate(rsa(2048, RSAKeyGenParameterSpec.F4), "SHA1withRSA"));
         keyProfileCertificates.put("rsaPssSha384Signature", currentCertificate(rsa(2048, RSAKeyGenParameterSpec.F4), "SHA384withRSAandMGF1"));
         keyProfileCertificates.put("ecdsaNullParameters", currentCertificate(ec("secp384r1"), "SHA384withECDSA", true));
@@ -392,6 +394,46 @@ public class ExistingCctRegressionTest {
     void currentSignatureAlgorithmThroughExistingAtom(int row, String kind, boolean pass) throws Exception {
         run(row, "sp800_78_Test_3_current", keyProfileCertificates.get(kind),
                 pass, "SP800-78.3 current:");
+    }
+
+    @ParameterizedTest(name="certificate signature algorithms in {0}")
+    @ValueSource(strings={"PIV_Production_Cards.db", "PIV_ICAM_Test_Cards.db",
+            "PIV-I_Production_Cards.db", "PIV-I_ICAM_Test_Cards.db"})
+    void certificateSignatureAlgorithmsInEveryProfile(String database) throws Exception {
+        // PIV: SP 800-78-5 Table 3. PIV-I: FBCA certificate profile 2.0 Section 2,
+        // limited to the SP 800-78 algorithms by FBCA CP Section 7.1.3.
+        boolean current = !database.startsWith("PIV-I_");
+        String method = current ? "sp800_78_Test_3_current" : "sp800_78_Test_3";
+        for (int row : new int[]{350, 383, 406, 429}) {
+            for (String kind : List.of("rsa2048", "rsaSha384Signature", "rsaPssSha384Signature", "p256", "p384"))
+                run(database, row, method, keyProfileCertificates.get(kind), true, "");
+            run(database, row, method, pssCertificate("SHA-256", "SHA-256", 32), true, "");
+            for (String kind : List.of("rsaSha1Signature", "rsaSha512Signature"))
+                run(database, row, method, keyProfileCertificates.get(kind), false,
+                        current ? "SP800-78.3 current: unsupported certificate signature algorithm"
+                                : "Signature algorithm (");
+            run(database, row, method, keyProfileCertificates.get("rsaPssSha512Signature"), false,
+                    current ? "SP800-78.3 current: RSA-PSS digest must be SHA-256 or SHA-384"
+                            : "SP800-78.3: RSA-PSS digest must be SHA-256 or SHA-384");
+        }
+    }
+
+    @ParameterizedTest(name="SHA-384 content-signing certificate in {0}")
+    @ValueSource(strings={"PIV_Production_Cards.db", "PIV_ICAM_Test_Cards.db",
+            "PIV-I_Production_Cards.db", "PIV-I_ICAM_Test_Cards.db"})
+    void sha384ContentSigningCertificateIsAccepted(String database) throws Exception {
+        boolean current = !database.startsWith("PIV-I_");
+        String method = current ? "sp800_78_Test_3_current" : "sp800_78_Test_3";
+        byte[] raw = currentChuidObjects.get("cms-sha384-certificate");
+        assertEquals("1.2.840.113549.1.1.12", cmsCertificates.get("cms-sha384-certificate").getSigAlgOID());
+        run(database, 468, method, raw, true, "");
+        if (current) {
+            // The certificate is acceptable; only the CMS rsaEncryption parameters are at fault.
+            byte[] withoutParameters = chuidWithRsaCmsParameters(raw, null);
+            assertFixtureCmsValid(fixtureChuidCms(withoutParameters));
+            run(database, 468, method, withoutParameters, false,
+                    "SP800-78.3 current: RSA CMS signature parameters must be NULL");
+        }
     }
 
     @ParameterizedTest
@@ -1144,6 +1186,14 @@ public class ExistingCctRegressionTest {
         // RFC 4055's combined RSA-SHA2 certificate exception is a different identifier.
         run(database, 468, "sp800_78_Test_3_current", currentChuidObjects.get("plain"), true, "");
         run(database, 468, "sp800_78_Test_3_current", currentChuidObjects.get("cms-rsa-absent-parameters"), false,
+                "SP800-78.3 current: RSA CMS signature parameters must be NULL");
+
+        byte[] sha384 = currentChuidObjects.get("cms-sha384");
+        byte[] sha384WithoutParameters = chuidWithRsaCmsParameters(sha384, null);
+        assertFixtureCmsValid(fixtureChuidCms(sha384));
+        assertFixtureCmsValid(fixtureChuidCms(sha384WithoutParameters));
+        run(database, 468, "sp800_78_Test_3_current", sha384, true, "");
+        run(database, 468, "sp800_78_Test_3_current", sha384WithoutParameters, false,
                 "SP800-78.3 current: RSA CMS signature parameters must be NULL");
     }
 
@@ -1934,7 +1984,8 @@ public class ExistingCctRegressionTest {
         X500Name name = new X500Name("CN=CCT CHUID regression signer");
         var builder = new JcaX509v3CertificateBuilder(name, BigInteger.valueOf(100),
                 new java.util.Date(1704067200000L), new java.util.Date(1893456000000L), name, key.getPublic());
-        var certificateSigner = new JcaContentSignerBuilder(ecCurve == null ? "SHA256withRSA"
+        var certificateSigner = new JcaContentSignerBuilder(kind.equals("cms-sha384-certificate") ? "SHA384withRSA"
+                : ecCurve == null ? "SHA256withRSA"
                 : ecCurve.equals("secp256r1") || brainpool ? "SHA256withECDSA" : "SHA384withECDSA");
         var converter = new JcaX509CertificateConverter();
         if (brainpool) { certificateSigner.setProvider("BC"); converter.setProvider("BC"); }
@@ -1990,7 +2041,7 @@ public class ExistingCctRegressionTest {
         CMSSignedDataGenerator generator = new CMSSignedDataGenerator();
         ASN1ObjectIdentifier pivSignerDn = new ASN1ObjectIdentifier("2.16.840.1.101.3.6.5");
         String algorithm = ecKey ? (kind.endsWith("sha256") ? "SHA256withECDSA" : "SHA384withECDSA")
-                : kind.equals("cms-sha384") || kind.equals("cms-rsa4096-sha384") ? "SHA384withRSA"
+                : kind.startsWith("cms-sha384") || kind.equals("cms-rsa4096-sha384") ? "SHA384withRSA"
                 : kind.equals("cms-sha1") ? "SHA1withRSA" : "SHA256withRSA";
         CMSSignatureEncryptionAlgorithmFinder rsaPkcs1 = signatureAlgorithm ->
                 kind.equals("cms-combined-rsa-oid") ? signatureAlgorithm

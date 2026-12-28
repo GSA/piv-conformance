@@ -58,6 +58,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 test {
+    systemProperty 'cct.data.dir', temporaryDir.absolutePath
     useJUnitPlatform {
         excludeTags 'Hardware'
     }

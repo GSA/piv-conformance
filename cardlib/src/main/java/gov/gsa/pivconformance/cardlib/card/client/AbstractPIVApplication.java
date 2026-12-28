@@ -262,8 +262,11 @@ abstract public class AbstractPIVApplication implements IPIVApplication {
                 return MiddlewareStatus.PIV_CONNECTION_FAILURE;
             }
             byte[] responseData = response.getData();
+            if (APDUConstants.CARD_HOLDER_UNIQUE_IDENTIFIER_OID.equals(OID) && responseData.length > 0) {
+                data.saveRawContainer(getFileNameForOid(OID), responseData);
+            }
             BerTlvParser lengthCheckTlvParser = new BerTlvParser(new CCTTlvLogger(this.getClass()));
-            BerTlvs outer = lengthCheckTlvParser.parse(response.getData());
+            BerTlvs outer = lengthCheckTlvParser.parse(responseData);
             if(outer != null) {
             	if (outer.getList() == null) {
             		s_logger.warn("GET DATA returned status of 90 00 but tag list is null");
@@ -289,7 +292,7 @@ abstract public class AbstractPIVApplication implements IPIVApplication {
             // Populate the response in PIVDataObject
             data.setOID(OID);
             data.setContainerName(getFileNameForOid(OID));
-            data.setBytes(response.getData());
+            data.setBytes(responseData);
         } catch (SecurityException ex) {
             s_logger.error("Error retrieving data from the card application: {}", ex.getMessage(), ex);
             return MiddlewareStatus.PIV_SECURITY_CONDITIONS_NOT_SATISFIED;
