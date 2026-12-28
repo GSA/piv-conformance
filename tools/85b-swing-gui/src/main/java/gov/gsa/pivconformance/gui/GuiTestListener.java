@@ -19,8 +19,10 @@ import javax.swing.SwingUtilities;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Records the original CCT verdicts and their causes as each database case executes. */
@@ -42,6 +44,7 @@ public class GuiTestListener implements TestExecutionListener {
     private boolean unsupported;
     private int invocations;
     private final List<RunResults.StepResult> steps = new ArrayList<>();
+    private final Map<String, List<String>> detailsByInvocation = new HashMap<>();
     private final List<RunResults.CaseResult> completedCases = new ArrayList<>();
     private final Set<Throwable> recordedFailures = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -57,6 +60,7 @@ public class GuiTestListener implements TestExecutionListener {
         configurationError = null;
         failed = aborted = unsupported = false;
         steps.clear();
+        detailsByInvocation.clear();
         recordedFailures.clear();
         invocations = 0;
     }
@@ -68,6 +72,7 @@ public class GuiTestListener implements TestExecutionListener {
         failed = aborted = unsupported = false;
         invocations = 0;
         steps.clear();
+        detailsByInvocation.clear();
         recordedFailures.clear();
         if (configurationError != null) {
             failed = true;
@@ -125,6 +130,9 @@ public class GuiTestListener implements TestExecutionListener {
 
     @Override public void reportingEntryPublished(TestIdentifier test, ReportEntry entry) {
         PROGRESS.info("Case {} step {}: {}", identifier, methodName(test), entry.getKeyValuePairs());
+        if (!test.isTest() || !reportCase) return;
+        List<String> details = detailsByInvocation.computeIfAbsent(test.getUniqueId(), id -> new ArrayList<>());
+        entry.getKeyValuePairs().forEach((label, value) -> details.add(limit(label, 200) + ": " + limit(value, 1000)));
     }
 
     @Override public void executionSkipped(TestIdentifier test, String reason) {
@@ -151,8 +159,10 @@ public class GuiTestListener implements TestExecutionListener {
         AssertionFailedError assertion = findCause(throwable, AssertionFailedError.class);
         String expected = assertion != null && assertion.isExpectedDefined() ? assertion.getExpected().getStringRepresentation() : "";
         String actual = assertion != null && assertion.isActualDefined() ? assertion.getActual().getStringRepresentation() : "";
+        List<String> details = detailsByInvocation.remove(test.getUniqueId());
         steps.add(new RunResults.StepResult(methodName(test), status, executionError, limit(reason, 8000),
-                limit(expected, 1000), limit(actual, 1000), technical(throwable), references(test)));
+                limit(expected, 1000), limit(actual, 1000), technical(throwable), references(test),
+                details == null ? List.of() : details));
         if (throwable != null) LOG.error("Case {} step {}: {}", identifier, methodName(test), reason, throwable);
         PROGRESS.info("Finished {}:{}", identifier, test.getDisplayName());
     }

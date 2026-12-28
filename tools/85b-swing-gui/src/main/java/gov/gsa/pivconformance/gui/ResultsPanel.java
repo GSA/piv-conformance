@@ -7,12 +7,15 @@ import javax.swing.border.CompoundBorder;
 import javax.swing.border.LineBorder;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.Locale;
 
 /** Native, read-only view of one completed CCT run. It never reads the card. */
@@ -50,6 +53,7 @@ final class ResultsPanel extends JPanel {
     private final JLabel listCount = label("", 12, Font.PLAIN, MUTED);
     private final JPanel detail = panel(new BorderLayout(), Color.WHITE);
     private final JButton openCsv = button("Open CSV", false);
+    private final JButton rawChuid = button("View raw CHUID", false);
 
     ResultsPanel(Action packageResults, Runnable backToTesting) {
         super(new BorderLayout());
@@ -101,6 +105,9 @@ final class ResultsPanel extends JPanel {
         caseScroll.setBorder(null);
         caseScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         navigator.add(caseScroll, BorderLayout.CENTER);
+        rawChuid.setToolTipText("Sensitive card data from this run. Opens a read-only hexadecimal view.");
+        rawChuid.addActionListener(event -> showRawChuid());
+        navigator.add(rawChuid, BorderLayout.SOUTH);
         navigator.setMinimumSize(new Dimension(270, 120));
         detail.setBorder(new LineBorder(LINE));
         detail.setMinimumSize(new Dimension(340, 120));
@@ -132,11 +139,43 @@ final class ResultsPanel extends JPanel {
         executionIssue.setText(results == null || results.complete() ? "" : "This run did not complete."
                 + (results.executionIssue().isBlank() ? "" : " " + results.executionIssue()));
         executionIssue.setVisible(!executionIssue.getText().isBlank());
-        openCsv.setEnabled(results != null);
+        openCsv.setEnabled(!empty);
+        rawChuid.setEnabled(run != null && run.rawChuidPath() != null);
         filter.setEnabled(!empty);
         refresh();
         counts.revalidate();
         counts.repaint();
+    }
+
+    static String rawChuidHex(byte[] bytes) {
+        HexFormat hex = HexFormat.ofDelimiter(" ").withUpperCase();
+        StringBuilder lines = new StringBuilder();
+        for (int offset = 0; offset < bytes.length; offset += 16) {
+            lines.append(hex.toHexDigits(offset)).append("  ")
+                    .append(hex.formatHex(bytes, offset, Math.min(offset + 16, bytes.length))).append('\n');
+        }
+        return lines.toString();
+    }
+
+    private void showRawChuid() {
+        Path file = run == null ? null : run.rawChuidPath();
+        try {
+            if (file == null) throw new IOException("The CHUID from this run is unavailable.");
+            byte[] bytes;
+            try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                bytes = input.readNBytes(65537);
+            }
+            if (bytes.length > 65536) throw new IOException("The CHUID exceeds the 64 KiB display limit.");
+            JTextArea view = new JTextArea(rawChuidHex(bytes), 20, 60);
+            view.setEditable(false);
+            view.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+            view.setCaretPosition(0);
+            view.getAccessibleContext().setAccessibleName("Raw CHUID bytes with hexadecimal offsets");
+            JOptionPane.showMessageDialog(this, new JScrollPane(view),
+                    "Sensitive card data | Raw CHUID (" + bytes.length + " bytes)", JOptionPane.PLAIN_MESSAGE);
+        } catch (IOException failure) {
+            JOptionPane.showMessageDialog(this, failure.getMessage(), "Cannot display raw CHUID", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private JButton countCard(String title, long count, Color color, Filter selection) {
@@ -192,6 +231,8 @@ final class ResultsPanel extends JPanel {
             if (result.executionError()) expectation += "\nCCT recorded an execution error; review its recorded cause below.";
             else if (result.expectationMismatch()) expectation += "\nThe actual result differs from the selected profile's expectation.";
             add(body, g, section("Profile expectation", expectation));
+            String testDetails = result.details();
+            if (!testDetails.isBlank()) add(body, g, section("Test details", testDetails));
             if (result.status() == TestStatus.PASS && !result.expectationMismatch()) {
                 add(body, g, section("Result", "The case completed without a recorded assertion failure. Detailed findings are shown for cases needing attention."));
             } else {
@@ -218,7 +259,8 @@ final class ResultsPanel extends JPanel {
                 JPanel actions = panel(new FlowLayout(FlowLayout.LEFT, 8, 0), Color.WHITE);
                 JButton copy = button("Copy finding", false);
                 copy.addActionListener(e -> copy(result.id() + ": " + result.statusText() + "\n" + result.description()
-                        + "\n" + result.reason() + "\n" + result.guidance() + "\n\n"
+                        + "\n" + result.reason() + "\n" + (testDetails.isBlank() ? "" : testDetails + "\n")
+                        + result.guidance() + "\n\n"
                         + result.steps().stream().filter(s -> s.status() != TestStatus.PASS)
                             .flatMap(s -> s.references().stream()).distinct().map(RunResults.Reference::text)
                             .collect(java.util.stream.Collectors.joining("\n\n"))));

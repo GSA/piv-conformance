@@ -21,6 +21,7 @@ import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
+import org.opentest4j.AssertionFailedError;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -180,7 +181,12 @@ public class GuiTestExecutionController {
 					if (passes % 2 == 1) { // TODO: Fixme
 						runTest = true;
 					} else if (id.compareTo(GuiTestExecutionController.tag30TestId) == 0) {
-						m_trlc.captureIdentifiers();
+						try {
+							m_trlc.captureIdentifiers();
+						} catch (AssertionFailedError e) {
+							// Identifier capture runs before JUnit can record an acquisition failure.
+							throw new IllegalStateException("Initial CHUID read failed: " + e.getMessage(), e);
+						}
 						runTest = true;
 					}
 					if (testCase.getTestStatus().equals(TestStatus.TESTCATEGORY)) {
@@ -289,14 +295,15 @@ public class GuiTestExecutionController {
 			RunResults results = new RunResults(version, selectedDatabase, started, Instant.now(),
 					executionCompleted && guiListener.completedCases().size() == db.getTestCaseCount(), guiListener.completedCases(), executionIssue);
 			CompletedTestRun completedRun = new CompletedTestRun(resultsDirectory, selectedDatabase, timeStamp, results);
+			boolean hasCaseResults = !results.cases().isEmpty();
 			SwingUtilities.invokeLater(() -> {
 				GuiRunnerAppController.getInstance().getApp().getMainContent().setCompletedRun(completedRun);
 				display.setEnabled(true);
-				packageResults.setCompletedRun(completedRun);
+				packageResults.setCompletedRun(hasCaseResults ? completedRun : null);
 				m_testExecutionPanel.setPostRunActionsVisible(true);
 				m_testExecutionPanel.getRunButton().setEnabled(true);
 				m_toolBar.getComponents()[0].setEnabled(true);
-				packageResults.packageCompletedRun();
+				if (hasCaseResults) packageResults.packageCompletedRun();
 			});
 		} catch (Exception e) {
 			m_running = false;

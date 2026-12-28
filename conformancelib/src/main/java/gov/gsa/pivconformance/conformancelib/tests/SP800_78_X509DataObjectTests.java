@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class SP800_78_X509DataObjectTests {
 	
 	static Logger s_logger = LoggerFactory.getLogger(SP800_78_X509DataObjectTests.class);
+	private static final byte[] DER_NULL_PARAMETERS = {5, 0};
 
 	/*
 X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID:1.2.840.113549.1.1.1+NULL|1.2.840.10045.2.1+1.2.840.10045.3.1.7,
@@ -309,10 +310,14 @@ add("X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", new List<String>("1.2.840.113
     /*
      * The signatureAlgorithm value is in accordance with Table 3-3 of SP80078.
      * If the algorithm value is id-RSASSA-PSS, verify that the signature->parameters
-     * field is populated with SHA-256 (OID = 2.16.840.1.101.3.4.2.1). For the other
-     * RSA algorithms, the parameters field is populated with NULL. For ECDSA, the
-     * parameters field is absent. This atom might be weirdly abstracted but should
-     * work for all certificate containers
+     * field is populated with SHA-256 (OID = 2.16.840.1.101.3.4.2.1) or SHA-384
+     * (OID = 2.16.840.1.101.3.4.2.2). For the other RSA algorithms, the parameters
+     * field is populated with NULL. For ECDSA, the parameters field is absent. This
+     * atom might be weirdly abstracted but should work for all certificate containers.
+     *
+     * The PIV-I profiles use this atom. FBCA certificate profile 2.0, Section 2 and
+     * Worksheets 9-11, permits RSA with SHA-384. FBCA CP Section 7.1.3 limits PIV-I to
+     * the SP 800-78 algorithms, so SHA-512 remains excluded.
      */
     @DisplayName("SP800-78.3 test")
     @ParameterizedTest(name = "{index} => oid = {0}")
@@ -326,8 +331,8 @@ add("X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", new List<String>("1.2.840.113
 			fail(e);
 		}
 
-		String sha256Oid = "2.16.840.1.101.3.4.2.1";
 		String sha256WithRSAEncryption = "1.2.840.113549.1.1.11";
+		String sha384WithRSAEncryption = "1.2.840.113549.1.1.12";
 		String rSASSA_PSS =  "1.2.840.113549.1.1.10";
 		String ecdsaWithSHA256 = "1.2.840.10045.4.3.2";
 		String ecdsaWithSHA384 = "1.2.840.10045.4.3.3";
@@ -335,11 +340,12 @@ add("X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", new List<String>("1.2.840.113
 		try {
 			String signatureAlgOID = cert.getSigAlgOID();
 			String name = cert.getSigAlgName();
-			if (signatureAlgOID.compareTo(sha256WithRSAEncryption) == 0) {
+			if (signatureAlgOID.compareTo(sha256WithRSAEncryption) == 0
+					|| signatureAlgOID.compareTo(sha384WithRSAEncryption) == 0) {
 				byte[] params = cert.getSigAlgParams();
                 // RFC 4055 section 5: NULL and absent are equivalent for RSA SHA2 signatures.
                 assertTrue(params == null || Arrays.equals(params, new byte[]{5, 0}),
-                        "SP800-78.3: RSA SHA-256 signature parameters must be NULL or absent");
+                        "SP800-78.3: RSA SHA-256/384 signature parameters must be NULL or absent");
 			} else if (signatureAlgOID.compareTo(rSASSA_PSS) == 0) {
 				byte[] params = cert.getSigAlgParams();
 				assertNotNull(params, "Parameters are not specified");
@@ -349,7 +355,9 @@ add("X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", new List<String>("1.2.840.113
 				PSSParameterSpec pssps = aps.getParameterSpec(PSSParameterSpec.class);
 				assertNotNull(pssps, "Parameter spec is null");
 				String digestAlg = pssps.getDigestAlgorithm();
-				assertTrue(digestAlg.toLowerCase().toLowerCase().replaceAll("-", "").equals("sha256"));
+				String digest = digestAlg.toLowerCase(Locale.ROOT).replace("-", "");
+				assertTrue(digest.equals("sha256") || digest.equals("sha384"),
+						"SP800-78.3: RSA-PSS digest must be SHA-256 or SHA-384; found " + digestAlg);
 			} else if (signatureAlgOID.compareTo(ecdsaWithSHA256) == 0
 					|| signatureAlgOID.compareTo(ecdsaWithSHA384) == 0) {
 				assertEcdsaParametersAbsent(cert,
@@ -388,38 +396,58 @@ add("X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", new List<String>("1.2.840.113
             excerpt = "the encoding MUST omit the parameters field.",
             containers = {"X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", "X509_CERTIFICATE_FOR_DIGITAL_SIGNATURE_OID", "X509_CERTIFICATE_FOR_KEY_MANAGEMENT_OID", "X509_CERTIFICATE_FOR_CARD_AUTHENTICATION_OID"},
             scope = "For ECDSA certificate signatures, checks that algorithm parameters are absent.")
+    @ResultReference(publication = "RFC 3370",
+            location = "Section 3.2, RSA",
+            url = "https://www.rfc-editor.org/rfc/rfc3370.html#section-3.2",
+            containers = {"CARD_HOLDER_UNIQUE_IDENTIFIER_OID"},
+            scope = "When the CHUID CMS signature algorithm is rsaEncryption, its parameters field contains an explicit NULL.")
 	void sp800_78_Test_3_current(String oid, TestReporter reporter) {
 		if (AtomHelper.isOptionalAndAbsent(oid)) return;
 		PIVDataObject object = AtomHelper.getDataObject(oid);
 		if (object instanceof SignedPIVDataObject) {
 			SignedPIVDataObject signed = (SignedPIVDataObject) object;
 			CMSSignedData cms = AtomHelper.getSignedDataForObject(signed);
+			X509Certificate signerCertificate = AtomHelper.getCertificateForContainer(object);
+			reporter.publishEntry("Content-signing certificate signature algorithm", signerCertificate == null
+					? "Unavailable" : signerCertificate.getSigAlgName() + " (" + signerCertificate.getSigAlgOID() + ")");
 			assertNotNull(cms, "SP800-78.3 current: CMS signature is missing");
 			assertEquals(1, cms.getSignerInfos().size(), "SP800-78.3 current: exactly one CMS signer is required");
 			SignerInformation signer = cms.getSignerInfos().getSigners().iterator().next();
 			String algorithm = signer.getEncryptionAlgOID();
 			String digest = signer.getDigestAlgOID();
 			byte[] parameters = signer.getEncryptionAlgParams();
+			String digestName = switch (digest) {
+				case "2.16.840.1.101.3.4.2.1" -> "SHA-256";
+				case "2.16.840.1.101.3.4.2.2" -> "SHA-384";
+				default -> "";
+			};
+			reporter.publishEntry("CHUID CMS digest", withOid(digestName, digest));
 			if (algorithm.equals("1.2.840.113549.1.1.1")) {
+				reportCmsParameters(reporter, algorithm, "rsaEncryption", "DER NULL (05 00)", parameters);
 				assertTrue(digest.equals("2.16.840.1.101.3.4.2.1")
 						|| digest.equals("2.16.840.1.101.3.4.2.2"),
 						"SP800-78.3 current: RSA CMS digest must be SHA-256 or SHA-384");
 				// RFC 3370 section 3.2 / RFC 8017: rsaEncryption parameters are NULL.
-				assertTrue(Arrays.equals(parameters, new byte[]{5, 0}),
+				assertTrue(Arrays.equals(parameters, DER_NULL_PARAMETERS),
 						"SP800-78.3 current: RSA CMS signature parameters must be NULL");
 			} else if (algorithm.equals("1.2.840.113549.1.1.10")) {
+				reportCmsParameters(reporter, algorithm, "RSASSA-PSS",
+						"Encoded RSASSA-PSS parameters with a hash matching the CMS digest", parameters);
 				assertEquals(digest, pssDigest(parameters),
 						"SP800-78.3 current: CMS PSS digest and parameters differ");
 			} else if (algorithm.equals("1.2.840.10045.4.3.2")
 						|| algorithm.equals("1.2.840.10045.4.3.3")) {
-				assertEquals(algorithm.equals("1.2.840.10045.4.3.2")
+				boolean sha256 = algorithm.equals("1.2.840.10045.4.3.2");
+				reportCmsParameters(reporter, algorithm, sha256 ? "ecdsa-with-SHA256" : "ecdsa-with-SHA384",
+						"Absent", parameters);
+				assertEquals(sha256
 							? "2.16.840.1.101.3.4.2.1" : "2.16.840.1.101.3.4.2.2", digest,
 							"SP800-78.3 current: CMS ECDSA signature and digest differ");
 				assertNull(parameters, "SP800-78.3 current: ECDSA CMS signature parameters must be absent");
 			} else {
+				reportCmsParameters(reporter, algorithm, "", "No rule for this unsupported algorithm", parameters);
 				fail("SP800-78.3 current: unsupported CMS signature algorithm " + algorithm);
 			}
-			X509Certificate signerCertificate = AtomHelper.getCertificateForContainer(object);
 			assertNotNull(signerCertificate, "SP800-78.3 current: CMS signer certificate is missing");
 			PublicKey signerKey = signerCertificate.getPublicKey();
 			if (algorithm.equals("1.2.840.113549.1.1.1")
@@ -464,6 +492,25 @@ add("X509_CERTIFICATE_FOR_PIV_AUTHENTICATION_OID", new List<String>("1.2.840.113
 		} else {
 			fail("SP800-78.3 current: unsupported certificate signature algorithm " + algorithm);
 		}
+	}
+
+	private static void reportCmsParameters(TestReporter reporter, String oid, String name,
+			String expected, byte[] observed) {
+		reporter.publishEntry("CHUID CMS signature algorithm", withOid(name, oid));
+		reporter.publishEntry("Expected CMS signature parameters", expected);
+		String value = "Absent";
+		if (Arrays.equals(observed, DER_NULL_PARAMETERS)) {
+			value = "DER NULL (05 00)";
+		} else if (observed != null) {
+			int shown = Math.min(observed.length, 32);
+			String hex = HexFormat.ofDelimiter(" ").withUpperCase().formatHex(observed, 0, shown);
+			value = "Present (" + hex + (shown < observed.length ? " …" : "") + ")";
+		}
+		reporter.publishEntry("Observed CMS signature parameters", value);
+	}
+
+	private static String withOid(String name, String oid) {
+		return name.isEmpty() ? oid : name + " (" + oid + ")";
 	}
 
 	private static void assertEcdsaParametersAbsent(X509Certificate certificate, String message) {

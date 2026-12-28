@@ -6,7 +6,7 @@ The [user guide](USER_GUIDE.md) covers running CCT, the native Results page, pre
 
 The active GUI build uses the three existing modules in order: `cardlib`, `conformancelib`, then `tools/85b-swing-gui`. Use a Java 17 JDK, set `JAVA_HOME`, and put its `bin` directory on `PATH`. Gradle wrappers download the specified Gradle distribution and dependencies on the first build.
 
-From the repository root, use the [build sequence](../README.md#build-status). For the tested flat-ZIP recipe, run `./doit.sh` in a Bash environment with `zip` and `shasum` available. It runs the software checks and writes the runnable ZIP and checksum under `build/releases/`. Building that ZIP on Windows requires those shell tools; running an extracted ZIP on Windows uses `run.bat`.
+From the repository root, use the [build sequence](../README.md#build-status). For the tested flat-ZIP recipe, run `packaging/portable/package-portable.sh` in a Bash environment with `zip`, `unzip` and `shasum` available. It runs the software checks, writes `piv-conformance-v<version>-java17.zip` and its checksum under `build/releases/portable-<timestamp>/`, and verifies the extracted ZIP's contents and regressions. Building that ZIP on Windows requires those shell tools; running an extracted ZIP on Windows uses `run.bat`.
 
 For module builds from Windows PowerShell, start at the repository root with Java 17 selected:
 
@@ -29,13 +29,15 @@ The GUI Shadow JAR is written under `tools/85b-swing-gui/build/libs/`. A JAR alo
 
 ### Windows package with Java included
 
-Build this package on **Windows x64** using PowerShell. The packaging script downloads and selects its pinned Java 17 JDK for this build; it does not change the system Java installation. From the repository root:
+Generate `CCT.exe` on **Windows x64** using PowerShell from a clean checkout of the intended release commit. The script selects its own pinned JDK and leaves the system Java installation unchanged. Run this command from the repository root.
 
 ```powershell
 .\packaging\windows\package-windows.ps1 -SmokeTest
 ```
 
-The script downloads Amazon Corretto 17.0.21.0.11 over HTTPS and verifies its pinned SHA-256. It builds and checks the three modules, creates a runtime image with only the Java modules CCT uses (including its crypto, smart-card, charset, locale and accessibility providers), and creates a native `CCT.exe` launcher with `jpackage --type app-image`. The image omits development archives, debug information, headers and manuals while preserving module licenses and vendor notices. It checks the exact module and executable inventory, and the security files against the vendor archive, including the roots named in [OpenJDK's CA-compromise guidance](https://openjdk.org/emudhra). The ZIP and checksum are written to a new folder under `build/releases/`. Existing output is not overwritten.
+The script verifies the [Amazon Corretto 17.0.21.1.2](https://github.com/corretto/corretto-17/releases/tag/17.0.21.1.2) archive against its pinned SHA-256. It builds and checks the three modules, uses `jlink` to assemble a private runtime including smart-card and cryptography support, then uses `jpackage --type app-image` to create the launcher. It checks module and executable inventories, retains vendor notices and checks security files against the vendor archive and [OpenJDK’s CA guidance](https://openjdk.org/emudhra).
+
+Find `piv-conformance-v<version>-windows-x64.zip` and its SHA-256 file under `build/releases/windows-<timestamp>/`. Extract the full ZIP into a new folder. Test `CCT.exe` with its adjacent `app` and `runtime` directories. Distribute the whole ZIP. Copying only the launcher leaves its required files behind.
 
 The launcher and application window use the existing GSA artwork in the GUI's `icons` resources. `gsa.ico` provides Windows icon sizes from 16 to 256 pixels, derived from `exelogo.png` for small sizes and `gsa_logo.png` for larger sizes. Update it alongside those PNGs if the artwork changes.
 
@@ -52,10 +54,10 @@ GitHub's Source code ZIP and tar.gz contain the same tagged source and omit Git 
 ```sh
 export CCT_GIT_COMMIT="<source commit SHA from the release notes>"
 export CCT_GIT_COMMIT_EPOCH="<commit Unix timestamp from the release notes>"
-./doit.sh
+packaging/portable/package-portable.sh
 ```
 
-In PowerShell, set `$env:CCT_GIT_COMMIT` and `$env:CCT_GIT_COMMIT_EPOCH` before the module build sequence. These variables provide version metadata; they do not replace Java 17, Gradle dependencies or the shell tools needed by `doit.sh`. Release maintainers must verify a build from the exact source archives before publication.
+In PowerShell, set `$env:CCT_GIT_COMMIT` and `$env:CCT_GIT_COMMIT_EPOCH` before the module build sequence. These variables provide version metadata; they do not replace Java 17, Gradle dependencies or the shell tools needed by `package-portable.sh`. Release maintainers must verify a build from the exact source archives before publication.
 
 ## JUnit tests
 

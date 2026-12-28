@@ -68,8 +68,10 @@ public class PIVDataObject {
 		m_artifactCache = artifactCache;
 	}
 	
-	private ArtifactWriter getArtifactCache() {
-		return m_artifactCache;
+	void saveRawContainer(String container, byte[] bytes) {
+		if (!m_artifactCache.saveObject("piv-artifacts", container + ".dat", bytes)) {
+			s_logger.warn("Could not save the raw {} response", container);
+		}
 	}
 
 	/**
@@ -260,7 +262,7 @@ public class PIVDataObject {
 			String alternateName = APDUConstants.getFileNameForOid(m_OID);
 			if (alternateName.compareTo(fqContainerName) != 0)// Failsafe
 				s_logger.error("Container names: " + alternateName + " and " + fqContainerName + " are not the same");
-			m_artifactCache.saveObject("piv-artifacts", this.getContainerName() + ".dat", m_dataBytes);
+			saveRawContainer(fqContainerName, m_dataBytes);
 
 			Logger s_containerLogger = LoggerFactory.getLogger(fqContainerName);
 			s_containerLogger.debug("Container: {}", fqContainerName);

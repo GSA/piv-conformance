@@ -18,9 +18,9 @@ foreach ($Module in @("cardlib", "conformancelib")) {
 }
 
 # Use the same checksum-pinned, patched Java 17 build for compilation and the runtime.
-$RuntimeVersion = "17.0.21.0.11"
-$RuntimeUrl = "https://corretto.aws/downloads/resources/17.0.21.0.11/amazon-corretto-17.0.21.0.11-windows-x64-jdk.zip"
-$RuntimeHash = "59d6514305f6fab3b18955fb17185562f0a0bbf20e1466eda33a5429f3b31618"
+$RuntimeVersion = "17.0.21.1.2"
+$RuntimeUrl = "https://corretto.aws/downloads/resources/$RuntimeVersion/amazon-corretto-$RuntimeVersion-windows-x64-jdk.zip"
+$RuntimeHash = "2c8f079d861a42574718085186dccd0a15376dd6922f6abd395b4be436d780c2"
 $Cache = Join-Path $RepositoryRoot "build\toolchains"
 New-Item -ItemType Directory -Path $Cache -Force | Out-Null
 $RuntimeArchive = Join-Path $Cache "corretto-$RuntimeVersion-windows-x64-jdk.zip"
@@ -45,8 +45,8 @@ try {
     if ($Jdk.Count -ne 1) { throw "Unexpected JDK archive layout." }
     $Jdk = $Jdk[0].FullName
     $Release = Get-Content "$Jdk\release" -Raw
-    if ($Release -notmatch '(?m)^JAVA_VERSION="17\.0\.21"\r?$' -or
-        $Release -notmatch '(?m)^IMPLEMENTOR_VERSION="Corretto-17\.0\.21\.0\.11"\r?$' -or
+    if ($Release -notmatch '(?m)^JAVA_VERSION="17\.0\.21\.1"\r?$' -or
+        $Release -notmatch '(?m)^IMPLEMENTOR_VERSION="Corretto-17\.0\.21\.1\.2"\r?$' -or
         $Release -notmatch '(?m)^OS_NAME="Windows"\r?$' -or
         $Release -notmatch '(?m)^OS_ARCH="(x86_64|amd64)"\r?$') {
         throw "Expected Corretto $RuntimeVersion for Windows x64."

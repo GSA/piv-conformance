@@ -45,22 +45,27 @@ record RunResults(String version, Path database, Instant started, Instant finish
                 .append("\nCounts describe executed cases, not standards coverage or card certification.\n");
         if (!executionIssue.isBlank()) text.append("Execution issue: ").append(executionIssue).append("\n");
         for (CaseResult result : cases) {
-            if (result.status() == TestStatus.PASS && !result.expectationMismatch()) continue;
+            if (result.status() == TestStatus.PASS && !result.expectationMismatch() && result.details().isBlank()) continue;
             text.append("\n").append(result.id()).append(": ").append(result.statusText())
                     .append("\n").append(result.description()).append("\nObject: ").append(result.object())
                     .append("\nExpected: ").append(result.expectedPass() ? "Pass" : "Fail").append("\n");
             if (result.steps().isEmpty()) text.append("No assertion outcome was recorded.\n");
             for (StepResult step : result.steps()) {
-                if (step.status() == TestStatus.PASS) continue;
-                text.append("Step: ").append(step.method()).append("\n").append(step.reason()).append("\n");
-                if (!step.expected().isBlank()) text.append("Expected value: ").append(step.expected()).append("\n");
-                if (!step.actual().isBlank()) text.append("Observed value: ").append(step.actual()).append("\n");
+                if (step.status() == TestStatus.PASS && step.details().isEmpty()) continue;
+                text.append("Step: ").append(step.method()).append("\n");
+                if (!step.reason().isBlank()) text.append(step.reason()).append("\n");
+                if (step.details().isEmpty() || !step.booleanExpectation()) {
+                    if (!step.expected().isBlank()) text.append("Expected value: ").append(step.expected()).append("\n");
+                    if (!step.actual().isBlank()) text.append("Observed value: ").append(step.actual()).append("\n");
+                }
+                for (String detail : step.details()) text.append(detail).append("\n");
                 for (Reference ref : step.references()) {
                     text.append("Reference: ").append(ref.text()).append("\n");
                 }
                 if (step.references().isEmpty()) text.append("No source reference is recorded for this step.\n");
             }
-            text.append("Next step: ").append(result.guidance()).append("\n");
+            if (result.status() != TestStatus.PASS || result.expectationMismatch())
+                text.append("Next step: ").append(result.guidance()).append("\n");
         }
         Path temporary = Files.createTempFile(directory, ".cct-summary-", ".tmp");
         try {
@@ -81,7 +86,12 @@ record RunResults(String version, Path database, Instant started, Instant finish
     }
 
     record StepResult(String method, TestStatus status, boolean executionError, String reason,
-                      String expected, String actual, String technical, List<Reference> references) {
+                      String expected, String actual, String technical, List<Reference> references, List<String> details) {
+        StepResult(String method, TestStatus status, boolean executionError, String reason,
+                   String expected, String actual, String technical, List<Reference> references) {
+            this(method, status, executionError, reason, expected, actual, technical, references, List.of());
+        }
+
         StepResult {
             method = clean(method);
             reason = clean(reason);
@@ -89,6 +99,7 @@ record RunResults(String version, Path database, Instant started, Instant finish
             actual = clean(actual);
             technical = clean(technical);
             references = List.copyOf(references);
+            details = List.copyOf(details);
         }
 
         boolean booleanExpectation() {
@@ -129,6 +140,11 @@ record RunResults(String version, Path database, Instant started, Instant finish
         String reason() {
             return steps.stream().filter(s -> s.status() != TestStatus.PASS).map(StepResult::reason)
                     .distinct().collect(java.util.stream.Collectors.joining("\n\n"));
+        }
+
+        String details() {
+            return steps.stream().flatMap(step -> step.details().stream())
+                    .collect(java.util.stream.Collectors.joining("\n"));
         }
 
         String guidance() {
